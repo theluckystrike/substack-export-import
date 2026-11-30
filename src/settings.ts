@@ -1,5 +1,5 @@
-import { PluginSettingTab, type SettingDefinitionItem } from 'obsidian';
-import { sponsorsSettingItems } from './license/github-obsidian';
+import { PluginSettingTab, type SettingDefinitionItem, type Setting } from 'obsidian';
+import { sponsorsSettingItems, proNoticeKind, renderProValueCard } from './license/github-obsidian';
 import { DEFAULT_MAPPING, validateFolder, validateMapping, type Mapping } from './importer';
 import { PRO_UI } from './pro';
 import type SubstackExportImportPlugin from './main';
@@ -33,7 +33,7 @@ export class SubstackExportImportSettingTab extends PluginSettingTab {
 	productSettingDefinitions(): SettingDefinitionItem[] {
 		return [
 			{ name: 'Local import', desc: 'Use Import writer export from the command palette. Choose one ZIP, check its preview, then create a new folder.' },
-			...(this.owner.pro ? sponsorsSettingItems(this.owner.pro, PRO_UI) : []),
+			{ name: 'Pro catalog value', visible: () => !this.owner.pro || proNoticeKind(this.owner.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'substack-export-import', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.owner.pro ? sponsorsSettingItems(this.owner.pro, PRO_UI) : []),
 			{ name: 'Saved profiles (Pro)', desc: `${this.owner.settings.profiles.length} local profiles. Save and load them in the import window. Profiles contain folder paths and property names.` },
 		];
 	}
