@@ -18,7 +18,7 @@ export const PRO_UI = {
 	profileHeading: 'Field mapping and folder profiles (Pro)',
 	comparisonHeading: 'Compare later exports (Pro)',
 	proSummary: 'Pro adds saved field mappings and folder profiles, and body comparison by post ID.',
-	priceText: 'Sponsor $5 a month, or $15 once. When you have paid $15 in total, Pro stays on.',
+	priceText: 'Sponsor $29 once or $9 a month. When you have paid $29 in total, Pro stays on.',
 };
 
 /** First sentences of the Pro gates. proNeededText and showProNotice add the next step for this user. */
