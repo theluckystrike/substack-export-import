@@ -15,11 +15,14 @@ export default class SubstackExportImportPlugin extends Plugin {
 	private writing = false;
 	readonly activeImports = new Set<ImportModal>();
 	private settingTab: SubstackExportImportSettingTab | null = null;
+	private unloaded = false;
 	async onload(): Promise<void> {
+		this.unloaded = false;
 		// First: "What's new" reads its state before the settings load (packages/hello). It does not wait.
 		setupHello(this, WHATS_NEW);
 		await this.loadSettings();
-		this.register(() => { for (const modal of this.activeImports) modal.close(); });
+		if (this.unloaded) return;
+		this.register(() => { for (const modal of [...this.activeImports]) modal.close(); });
 		const pro = createGitHubSponsors(this.app, this.manifest.id, SPONSORS, this);
 		pro.init(); this.pro = pro; bindPro(pro);
 		this.settingTab = new SubstackExportImportSettingTab(this.app, this);
@@ -27,11 +30,19 @@ export default class SubstackExportImportPlugin extends Plugin {
 		this.register(pro.onChange(() => this.settingTab?.update()));
 		this.addCommand({ id: 'import-export', name: 'Import writer export', callback: () => { this.openImport(); } });
 		this.app.workspace.onLayoutReady(() => {
+			if (this.unloaded || this.pro !== pro) return;
 			void pro.refresh();
 			this.registerInterval(window.setInterval(() => void pro.refresh(), 6 * 60 * 60 * 1000));
 		});
 	}
-	onunload(): void { resetPro(); }
+	onunload(): void {
+		this.unloaded = true;
+		for (const modal of [...this.activeImports]) modal.close();
+		this.activeImports.clear();
+		this.pro = null;
+		this.settingTab = null;
+		resetPro();
+	}
 	openImport(): ImportModal { const modal = new ImportModal(this); this.activeImports.add(modal); modal.open(); return modal; }
 	async loadSettings(): Promise<void> { this.settings = normalizeSettings(await this.loadData()); }
 	async saveSettings(): Promise<void> { await this.saveData(this.settings); }

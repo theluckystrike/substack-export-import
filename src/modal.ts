@@ -82,8 +82,8 @@ export class ImportModal extends Modal {
 			if (this.importBusy) return;
 			this.importBusy = true; b.setDisabled(true);
 			try { await this.owner.writeImport(preview, this.folder); this.close(); }
-			catch (e) { this.showError(e); }
-			finally { this.importBusy = false; b.setDisabled(false); }
+			catch (e) { if (!this.importClosed) this.showError(e); }
+			finally { this.importBusy = false; if (!this.importClosed) b.setDisabled(false); }
 		}));
 	}
 	private profileControls(el: HTMLElement): void {
@@ -92,8 +92,8 @@ export class ImportModal extends Modal {
 		new Setting(el).setName('Profile name').addText((t) => t.setPlaceholder('Publication archive').onChange((v) => { name = v; })).addButton((b) => b.setButtonText('Save profile').setDisabled(this.importBusy).onClick(async () => {
 			// Free users can select the button: it shows what Pro adds and how to get it.
 			if (!isPro()) { showProNotice(this.owner.pro, PRO_PROFILES); return; }
-			try { validateMapping(this.mapping); await this.owner.saveProfile({ name, folder: this.folder, mapping: this.mapping }); new Notice('Saved the local profile.'); this.draw(); }
-			catch (e) { this.showError(e); }
+			try { validateMapping(this.mapping); await this.owner.saveProfile({ name, folder: this.folder, mapping: this.mapping }); new Notice('Saved the local profile.'); if (!this.importClosed) this.draw(); }
+			catch (e) { if (!this.importClosed) this.showError(e); }
 		}));
 		let chosen = this.owner.settings.profiles[0]?.name ?? '';
 		new Setting(el).setName('Saved profile').addDropdown((d) => {
@@ -116,7 +116,7 @@ export class ImportModal extends Modal {
 				const changes = await this.owner.compareImport(previous, preview);
 				if (!isPro() || this.importClosed) return;
 				this.showChanges(changes, changesEl);
-			} catch (e) { this.showError(e); }
+			} catch (e) { if (!this.importClosed) this.showError(e); }
 		}));
 		const changesEl = el.createDiv({ cls: 'substack-import-changes' });
 	}

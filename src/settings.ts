@@ -17,7 +17,8 @@ export function normalizeSettings(saved: unknown): SubstackExportImportSettings 
 			try {
 				const mapping: Mapping = { ...DEFAULT_MAPPING, ...item.mapping };
 				validateMapping(mapping); validateFolder(item.folder);
-				if (item.name.trim() && item.name.length <= 80) profiles.push({ name: item.name.trim(), folder: item.folder, mapping });
+				const name = item.name.trim();
+				if (name && name.length <= 80 && !profiles.some((p) => p.name === name)) profiles.push({ name, folder: item.folder, mapping });
 			} catch { /* Drop an invalid local profile. */ }
 		}
 	}

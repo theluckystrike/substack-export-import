@@ -27,26 +27,29 @@ export interface Snapshot { version: 1; bodies: Record<string, string> }
 export interface Change { id: string; status: 'added' | 'changed' | 'removed' | 'same'; before: string; after: string }
 
 export function safeMember(path: string): boolean {
+	if (typeof path !== 'string') return false;
 	const name = path.endsWith('/') ? path.slice(0, -1) : path;
 	return !!name && !/[\\:]/.test(name) && !Array.from(name).some((c) => c.charCodeAt(0) < 32) && !name.startsWith('/') && name.split('/').every((s) => !!s && s !== '.' && s !== '..');
 }
 export function safeId(id: string): boolean {
+	if (typeof id !== 'string') return false;
 	return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,180}$/.test(id) && !id.endsWith('.') && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(id);
 }
 export function validateMapping(mapping: Mapping): void {
 	const names = FIELDS.map((f) => mapping[f]);
-	if (names.some((n) => !/^[a-z][a-z0-9_]{0,50}$/.test(n)) || new Set(names).size !== names.length || names.some((n) => ['post_id', 'source_html', '__proto__', 'constructor', 'prototype'].includes(n))) {
+	if (names.some((n) => typeof n !== 'string' || !/^[a-z][a-z0-9_]{0,50}$/.test(n)) || new Set(names).size !== names.length || names.some((n) => ['post_id', 'source_html', '__proto__', 'constructor', 'prototype'].includes(n))) {
 		throw new Error('Use different property names with lowercase letters, digits and underscores.');
 	}
 }
 export function validateFolder(folder: string): void {
-	if (!safeMember(folder) || folder.endsWith('/') || folder.split('/').some((s) => s.startsWith('.') || /[<>"|?*#^[\]]/.test(s) || /[. ]$/.test(s) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(s))) {
+	if (typeof folder !== 'string' || !safeMember(folder) || folder.endsWith('/') || folder.split('/').some((s) => s.startsWith('.') || /[<>"|?*#^[\]]/.test(s) || /[. ]$/.test(s) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(s))) {
 		throw new Error('Use a safe new folder path. Hidden folders and parent paths are not permitted.');
 	}
 }
 
 /** The filter checks paths and declared sizes before selected text is decompressed. */
 export function readArchive(bytes: Uint8Array): Record<string, string> {
+	if (!(bytes instanceof Uint8Array) || bytes.length === 0) throw new Error('The ZIP archive is empty or unreadable.');
 	if (bytes.length > MAX_ZIP_BYTES) throw new Error('The ZIP is larger than 30 MiB.');
 	let total = 0;
 	let count = 0;
@@ -58,6 +61,7 @@ export function readArchive(bytes: Uint8Array): Record<string, string> {
 		if (++count > MAX_MEMBERS) throw new Error('The ZIP has more than 12000 members.');
 		const selected = file.name === 'posts.csv' || /^posts\/[^/]+\.html$/.test(file.name);
 		if (selected) {
+			if (!Number.isFinite(file.originalSize) || file.originalSize < 0) throw new Error('The ZIP archive has an invalid entry size.');
 			total += file.originalSize;
 			if (total > MAX_TEXT_BYTES) throw new Error('The selected text is larger than 50 MiB.');
 		}
@@ -124,8 +128,12 @@ export function makeSnapshot(preview: Preview): Snapshot {
 	return { version: 1, bodies: Object.fromEntries(preview.posts.map((p) => [p.id, p.body])) };
 }
 export function parseSnapshot(text: string): Snapshot {
+	if (typeof text !== 'string') throw new Error('This is not an import snapshot.');
 	if (text.length > MAX_TEXT_BYTES) throw new Error('The snapshot is larger than 50 MiB.');
-	const saved: unknown = JSON.parse(text);
+	const cleaned = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+	let saved: unknown;
+	try { saved = JSON.parse(cleaned); }
+	catch { throw new Error('This is not an import snapshot.'); }
 	if (!saved || typeof saved !== 'object' || !('version' in saved) || saved.version !== 1 || !('bodies' in saved) || !saved.bodies || typeof saved.bodies !== 'object' || Array.isArray(saved.bodies)) throw new Error('This is not an import snapshot.');
 	const entries = Object.entries(saved.bodies as Record<string, unknown>);
 	if (entries.length > MAX_MEMBERS || entries.some(([id, body]) => !safeId(id) || typeof body !== 'string')) throw new Error('The snapshot has invalid post data.');
@@ -137,8 +145,8 @@ export function compareBodies(before: Snapshot, preview: Preview): Change[] {
 	for (const id of [...new Set([...Object.keys(before.bodies), ...Object.keys(after)])].sort()) {
 		const had = Object.prototype.hasOwnProperty.call(before.bodies, id);
 		const has = Object.prototype.hasOwnProperty.call(after, id);
-		const a = before.bodies[id] ?? '';
-		const b = after[id] ?? '';
+		const a = had ? (before.bodies[id] ?? '') : '';
+		const b = has ? (after[id] ?? '') : '';
 		result.push({ id, status: !had ? 'added' : !has ? 'removed' : a === b ? 'same' : 'changed', before: a, after: b });
 	}
 	return result;

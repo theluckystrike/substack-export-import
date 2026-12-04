@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { zipSync, strToU8 } from 'fflate';
 import Plugin from '../src/main';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../src/settings';
-import { DEFAULT_MAPPING, MAX_ZIP_BYTES, compareBodies, makeReport, makeSnapshot, parseSnapshot, prepareImport, readArchive, validateFolder } from '../src/importer';
+import { DEFAULT_MAPPING, MAX_ZIP_BYTES, compareBodies, makeReport, makeSnapshot, parseSnapshot, prepareImport, readArchive, safeId, safeMember, validateFolder } from '../src/importer';
 import { convertBody } from '../src/convert';
 import { bindPro, resetPro, SPONSORS } from '../src/pro';
 import manifest from '../manifest.json';
@@ -121,4 +121,55 @@ describe('Pro features and settings', () => {
 		for (const text of ['null', '{"version":2,"bodies":{}}', '{"version":1,"bodies":{"../bad":"x"}}', '{"version":1,"bodies":{"123":7}}']) expect(() => parseSnapshot(text)).toThrow();
 	});
 	it('rejects hidden and traversal profile folders', () => { expect(() => validateFolder('.obsidian')).toThrow(); expect(() => validateFolder('a/../b')).toThrow(); });
+	it('handles UTF-8 BOM, CRLF, empty inputs, and prototype property names defensively', () => {
+		const converted = convertBody('\uFEFF<p>Line 1</p>\r\n<p>Line 2</p>');
+		expect(converted).not.toContain('\uFEFF');
+		expect(converted).not.toContain('\r');
+		expect(converted).toContain('Line 1');
+		expect(converted).toContain('Line 2');
+		expect(convertBody('<p>Hi</p>', () => 'a\r\nb\rc')).toBe('a\nb\nc');
+		expect(convertBody('')).toBe('');
+		expect(convertBody(null as unknown as string)).toBe('');
+		expect(() => readArchive(new Uint8Array(0))).toThrow('empty or unreadable');
+		expect(parseSnapshot('\uFEFF' + JSON.stringify(makeSnapshot(preview())))).toEqual({ version: 1, bodies: { '123': 'First body' } });
+		expect(() => parseSnapshot('{bad json')).toThrow('not an import snapshot');
+		expect(() => parseSnapshot(null as unknown as string)).toThrow('not an import snapshot');
+		expect(safeMember(null as unknown as string)).toBe(false);
+		expect(safeId(undefined as unknown as string)).toBe(false);
+		expect(() => validateFolder(null as unknown as string)).toThrow('safe new folder');
+		const before = { version: 1 as const, bodies: {} };
+		const next = preview();
+		next.posts.push({ id: 'toString', source: 'posts/toString.html', body: 'Safe body', properties: {} });
+		const toStringChange = compareBodies(before, next).find((c) => c.id === 'toString');
+		expect(toStringChange).toEqual({ id: 'toString', status: 'added', before: '', after: 'Safe body' });
+	});
+	it('deduplicates trimmed profile names in settings and guards unload lifecycle', async () => {
+		expect(normalizeSettings({
+			profiles: [
+				{ name: ' Main ', folder: 'Archive', mapping: DEFAULT_MAPPING },
+				{ name: 'Main', folder: 'Archive 2', mapping: DEFAULT_MAPPING },
+			],
+		}).profiles).toHaveLength(1);
+
+		const p = plugin();
+		const close = vi.fn();
+		p.activeImports.add({ close } as never);
+		p.onunload();
+		expect(close).toHaveBeenCalledTimes(1);
+		expect(p.activeImports.size).toBe(0);
+		expect(p.pro).toBeNull();
+
+		const p2 = plugin();
+		let resolveLoad!: (value: unknown) => void;
+		vi.spyOn(p2, 'loadData').mockReturnValue(new Promise((resolve) => { resolveLoad = resolve; }));
+		const addCommand = vi.spyOn(p2, 'addCommand');
+		const addSettingTab = vi.spyOn(p2, 'addSettingTab');
+		const loading = p2.onload();
+		p2.onunload();
+		resolveLoad(null);
+		await loading;
+		expect(addCommand).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'import-export' }));
+		expect(addSettingTab).not.toHaveBeenCalled();
+		expect(p2.pro).toBeNull();
+	});
 });
